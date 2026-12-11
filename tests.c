@@ -23,5 +23,11 @@ int main(void){
  assert(cube_plugin.event(1,6)==0);state=CUBE_INPUT_ACCEPTED;strcpy(result,"自定义名称");assert(cube_plugin.event(1,100)==0 && selected[0]==5 && strcmp((char*)custom[0],result)==0);
  assert(cube_plugin.deactivate()==0);assert(cube_plugin.activate(&h.display.calendar.host)==0 && selected[0]==5);
  assert(cube_plugin.event(1,6)==0);memset(result,'x',64);result[64]=0;assert(cube_plugin.event(1,100)==0 && error==3);
- assert(cube_plugin.deactivate()==0);return 0;
+ assert(cube_plugin.deactivate()==0);
+ stored[4]=5;stored[8]=0xff;stored[9]=0;
+ int prior=sets;assert(cube_plugin.activate(&h.display.calendar.host)==0&&error==4&&sets==prior&&selected[0]==255);
+ assert(cube_plugin.deactivate()==0);
+ assert(!valid_text((const uint8_t*)"\xc0\x80")&&!valid_text((const uint8_t*)"\xed\xa0\x80"));
+ assert(!valid_text((const uint8_t*)"\xc2\x85")&&valid_text((const uint8_t*)"中文名称"));
+ return 0;
 }

@@ -18,6 +18,21 @@ static const uint8_t *value(uint32_t f,uint32_t choice) {
  return (const uint8_t*)(f==0?devices[choice]:f==1?models[choice]:f==2?systems[choice]:versions[choice]);
 }
 static uint32_t length(const uint8_t *text) {uint32_t n=0;while(n<BYTES && text[n])n++;return n;}
+static int valid_text(const uint8_t *text) {
+ uint32_t n=length(text);if(n>=BYTES)return 0;
+ for(uint32_t i=0;i<n;){
+  uint32_t c=text[i++],need=0,min=0;
+  if(c<0x80){if(c<32||c==127)return 0;continue;}
+  if(c>=0xc2&&c<=0xdf){need=1;min=0x80;c&=31;}
+  else if(c>=0xe0&&c<=0xef){need=2;min=0x800;c&=15;}
+  else if(c>=0xf0&&c<=0xf4){need=3;min=0x10000;c&=7;}
+  else return 0;
+  if(need>n-i)return 0;
+  while(need--){uint8_t b=text[i++];if((b&0xc0)!=0x80)return 0;c=(c<<6)|(b&63);}
+  if(c<min||c>0x10ffff||(c>=0xd800&&c<=0xdfff)||(c>=0x80&&c<=0x9f))return 0;
+ }
+ return 1;
+}
 static void encode(uint8_t out[CONFIG_BYTES]) {
  out[0]='C';out[1]='A';out[2]='B';out[3]=1;
  for(uint32_t f=0;f<FIELDS;f++){out[4+f]=selected[f];for(uint32_t i=0;i<BYTES;i++)out[8+f*BYTES+i]=custom[f][i];}
@@ -26,7 +41,8 @@ static int decode(const uint8_t *in,uint32_t n) {
  if(n!=CONFIG_BYTES || in[0]!='C'||in[1]!='A'||in[2]!='B'||in[3]!=1)return -22;
  for(uint32_t f=0;f<FIELDS;f++) {
   if(in[4+f]!=255 && in[4+f]>count(f))return -22;
-  if(in[8+f*BYTES+BYTES-1])return -22;
+  const uint8_t *text=&in[8+f*BYTES];
+  if(in[8+f*BYTES+BYTES-1]||!valid_text(text)||(in[4+f]==count(f)&&!text[0]))return -22;
  }
  for(uint32_t f=0;f<FIELDS;f++){selected[f]=in[4+f];for(uint32_t i=0;i<BYTES;i++)custom[f][i]=in[8+f*BYTES+i];}
  return 0;
@@ -70,6 +86,7 @@ static int32_t event(uint32_t page,uint32_t action) {
   uint8_t input[CUBE_INPUT_BYTES+1];uint32_t state=0;int n=host()->read_input(host()->owner,input,sizeof(input),&state);
   if(state==CUBE_INPUT_CANCELLED)return 0;
   if(state!=CUBE_INPUT_ACCEPTED||n<1||n>=(int)BYTES){error=3;host()->redraw(host()->owner);return 0;}
+  input[n]=0;if(!valid_text(input)){error=3;host()->redraw(host()->owner);return 0;}
   uint8_t previous[BYTES];for(uint32_t i=0;i<BYTES;i++){previous[i]=custom[f][i];custom[f][i]=i<(uint32_t)n?input[i]:0;}
   uint8_t old=selected[f];selected[f]=count(f);
   uint8_t record[CONFIG_BYTES];encode(record);
