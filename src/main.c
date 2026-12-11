@@ -1,20 +1,91 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "cube_plugin.h"
-
-static const cube_host_v1 *host;
-enum { ACTION = 1 };
-static int32_t activate(const cube_host_v1 *api) {
-  if (!api || api->abi != CUBE_ABI_V1 || api->size < sizeof(cube_host_v1) || !api->redraw) return -71;
-  host=api; return 0;
+#define FIELDS 4u
+#define BYTES 64u
+#define CONFIG_BYTES (8u+FIELDS*BYTES)
+static const cube_settings_host_v1 *api;
+static uint8_t selected[FIELDS],custom[FIELDS][BYTES];
+static uint32_t editing;
+static int pending,error;
+static const char *names[]={"设备名称","手环型号","手环系统","OS版本"};
+static const char *devices[]={"小米手环10 Pro","小米手环10 Pro 陶瓷版","小米手环11 Pro","小米手环11 Pro 陶瓷版","三星note7"};
+static const char *models[]={"M2551B1","M2553B1","M9178B13"};
+static const char *systems[]={"Xiaomi Hyper OS","HarmonyOS"};
+static const char *versions[]={"3.101.043","4.103.022","91.78.13"};
+static uint32_t count(uint32_t f) {return f==0?5:f==2?2:3;}
+static const uint8_t *value(uint32_t f,uint32_t choice) {
+ if (choice==count(f)) return custom[f];
+ return (const uint8_t*)(f==0?devices[choice]:f==1?models[choice]:f==2?systems[choice]:versions[choice]);
 }
-static int32_t deactivate(void) { host=NULL; return 0; }
-static const char *title(uint32_t page) { (void)page; return "系统关于"; }
-static int32_t render(uint32_t page, const cube_ui_v1 *ui) {
-  if (!host || page || !ui || ui->abi != CUBE_ABI_V1 || ui->size < sizeof(*ui) || !ui->row) return -22;
-  ui->row(ui->parent, "系统关于", NULL, 0, CUBE_ROW_HEADING);
-  ui->row(ui->parent, "当前状态", "待 Core 能力接入", 0, CUBE_ROW_INFO);
-  ui->row(ui->parent, "关于信息编辑接口待 Core 提供", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_WRAP);
-  return 0;
+static uint32_t length(const uint8_t *text) {uint32_t n=0;while(n<BYTES && text[n])n++;return n;}
+static void encode(uint8_t out[CONFIG_BYTES]) {
+ out[0]='C';out[1]='A';out[2]='B';out[3]=1;
+ for(uint32_t f=0;f<FIELDS;f++){out[4+f]=selected[f];for(uint32_t i=0;i<BYTES;i++)out[8+f*BYTES+i]=custom[f][i];}
 }
-static int32_t event(uint32_t page, uint32_t action) { (void)page; (void)action; return -95; }
-const cube_plugin_v1 cube_plugin={ .size=sizeof(cube_plugin_v1), .magic=CUBE_DESCRIPTOR_MAGIC, .abi=CUBE_ABI_V1, .id="system_about", .page_count=1, .activate=activate, .deactivate=deactivate, .title=title, .render=render, .event=event };
+static int decode(const uint8_t *in,uint32_t n) {
+ if(n!=CONFIG_BYTES || in[0]!='C'||in[1]!='A'||in[2]!='B'||in[3]!=1)return -22;
+ for(uint32_t f=0;f<FIELDS;f++) {
+  if(in[4+f]!=255 && in[4+f]>count(f))return -22;
+  if(in[8+f*BYTES+BYTES-1])return -22;
+ }
+ for(uint32_t f=0;f<FIELDS;f++){selected[f]=in[4+f];for(uint32_t i=0;i<BYTES;i++)custom[f][i]=in[8+f*BYTES+i];}
+ return 0;
+}
+static const cube_host_v1 *host(void) {return &api->display.calendar.host;}
+static int publish(uint32_t f,uint32_t choice) {
+ const uint8_t *text=choice==255?(const uint8_t*)"":value(f,choice);
+ return api->set_system_about(host()->owner,f,text,length(text));
+}
+static int32_t activate(const cube_host_v1 *h) {
+ if(!h||h->abi!=1||h->size<sizeof(cube_settings_host_v1))return -71;
+ api=(const cube_settings_host_v1*)h;pending=error=0;
+ for(uint32_t f=0;f<FIELDS;f++){selected[f]=255;for(uint32_t i=0;i<BYTES;i++)custom[f][i]=0;}
+ uint8_t record[CONFIG_BYTES];int n=api->read_config(h->owner,record,sizeof(record));
+ if(n>=0 && decode(record,(uint32_t)n)<0){error=4;return 0;}
+ if(n<0 && n!=-2)return n;
+ for(uint32_t f=0;f<FIELDS;f++) if(selected[f]!=255 && publish(f,selected[f])<0)return -19;
+ return 0;
+}
+static int32_t deactivate(void) {api=NULL;pending=0;return 0;}
+static const char *title(uint32_t page) {return page==0?"系统关于界面":page<=FIELDS?names[page-1]:"";}
+static int32_t render(uint32_t page,const cube_ui_v1 *ui) {
+ if(!api||page>FIELDS||!ui||ui->abi!=1||!ui->row)return -22;
+ if(ui->size>=sizeof(cube_page_layout_ui_v1))((const cube_page_layout_ui_v1*)ui)->configure_page(ui->owner,page==0?10:4,6);
+ if(!page) {
+  for(uint32_t f=0;f<FIELDS;f++){ui->row(ui->parent,names[f],NULL,f+1,CUBE_ROW_LINK);ui->row(ui->parent,"",NULL,2,CUBE_ROW_INFO|CUBE_ROW_GAP);}
+ } else {
+  uint32_t f=page-1;
+  for(uint32_t i=0;i<=count(f);i++)ui->row(ui->parent,i==count(f)?"自定义":(const char*)value(f,i),NULL,i+1,CUBE_ROW_RADIO|(selected[f]==i?CUBE_ROW_CHECKED:0));
+ }
+ if(error)ui->row(ui->parent,error==1?"设置失败":error==2?"键盘不可用":error==3?"输入无效":"配置读取失败",
+     error==3?"请输入1–63字节文字":error==4?"原配置保持不变":"请重试",0,CUBE_ROW_INFO);
+ return 0;
+}
+static int32_t event(uint32_t page,uint32_t action) {
+ if(!api||page>FIELDS)return -22;
+ if(!page)return action>=1&&action<=FIELDS?host()->open_page(host()->owner,action):-22;
+ uint32_t f=page-1;
+ if(action==100) {
+  if(!pending||editing!=f)return -22;pending=0;
+  uint8_t input[CUBE_INPUT_BYTES+1];uint32_t state=0;int n=host()->read_input(host()->owner,input,sizeof(input),&state);
+  if(state==CUBE_INPUT_CANCELLED)return 0;
+  if(state!=CUBE_INPUT_ACCEPTED||n<1||n>=(int)BYTES){error=3;host()->redraw(host()->owner);return 0;}
+  uint8_t previous[BYTES];for(uint32_t i=0;i<BYTES;i++){previous[i]=custom[f][i];custom[f][i]=i<(uint32_t)n?input[i]:0;}
+  uint8_t old=selected[f];selected[f]=count(f);
+  uint8_t record[CONFIG_BYTES];encode(record);
+  if(publish(f,selected[f])<0||api->write_config(host()->owner,record,sizeof(record))<0){
+   for(uint32_t i=0;i<BYTES;i++)custom[f][i]=previous[i];selected[f]=old;publish(f,old);error=1;
+  }else error=0;
+ } else if(action>=1&&action<=count(f)+1) {
+  uint32_t choice=action-1;
+  if(choice==count(f)) {
+   editing=f;int rc=api->request_text(host()->owner,custom[f],length(custom[f]),100);pending=rc==0;error=rc<0?2:0;
+  }else {
+   uint8_t old=selected[f];selected[f]=choice;uint8_t record[CONFIG_BYTES];encode(record);
+   if(publish(f,choice)<0||api->write_config(host()->owner,record,sizeof(record))<0){selected[f]=old;publish(f,old);error=1;}else error=0;
+  }
+ }else return -22;
+ host()->redraw(host()->owner);return 0;
+}
+const cube_plugin_v1 cube_plugin={.size=sizeof(cube_plugin_v1),.magic=CUBE_DESCRIPTOR_MAGIC,.abi=1,.id="system_about",.page_count=5,
+ .activate=activate,.deactivate=deactivate,.title=title,.render=render,.event=event};
