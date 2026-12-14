@@ -1,5 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "cube_plugin.h"
+/* 彩蛋: 连点图标5次切换至动态图标 */
+#define FW_OPEN  ((uintptr_t)0x0C1D0A29u)
+#define FW_WRITE ((uintptr_t)0x0C1D2641u)
+#define FW_CLOSE ((uintptr_t)0x0C1B9D81u)
+typedef int (*fw_open_fn)(const char *, int, ...);
+typedef int (*fw_write_fn)(int, const void *, unsigned);
+typedef int (*fw_close_fn)(int);
+static uint32_t egg_clicks;
+static int egg_active;
 #define FIELDS 4u
 #define BYTES 64u
 #define CONFIG_BYTES (8u+FIELDS*BYTES)
@@ -55,6 +64,7 @@ static int publish(uint32_t f,uint32_t choice) {
 static int32_t activate(const cube_host_v1 *h) {
  if(!h||h->abi!=1||h->size<sizeof(cube_settings_host_v1))return -71;
  api=(const cube_settings_host_v1*)h;pending=error=0;
+ egg_clicks=0;
  for(uint32_t f=0;f<FIELDS;f++){selected[f]=255;for(uint32_t i=0;i<BYTES;i++)custom[f][i]=0;}
  uint8_t record[CONFIG_BYTES];int n=api->read_config(h->owner,record,sizeof(record));
  if(n>=0 && decode(record,(uint32_t)n)<0){error=4;return 0;}
@@ -69,6 +79,9 @@ static int32_t render(uint32_t page,const cube_ui_v1 *ui) {
  if(ui->size>=sizeof(cube_page_layout_ui_v1))((const cube_page_layout_ui_v1*)ui)->configure_page(ui->owner,page==0?10:4,6);
  if(!page) {
   for(uint32_t f=0;f<FIELDS;f++){ui->row(ui->parent,names[f],NULL,f+1,CUBE_ROW_LINK);ui->row(ui->parent,"",NULL,2,CUBE_ROW_INFO|CUBE_ROW_GAP);}
+  if(egg_active)ui->row(ui->parent,"\xe5\x8a\xa8\xe6\x80\x81\xe5\x9b\xbe\xe6\xa0\x87\xe5\xb7\xb2\xe6\x bf\xa0\xe6\x8f\x90", /* 动态图标已激活 */
+      "\xe9\x87\x8d\xe5\x90\xaf\xe5\x90\x8e\xe7\x94\x9f\xe6\x95\x88", /* 重启后生效 */
+      0,CUBE_ROW_INFO);
  } else {
   uint32_t f=page-1;
   for(uint32_t i=0;i<=count(f);i++)ui->row(ui->parent,i==count(f)?"自定义":(const char*)value(f,i),NULL,i+1,CUBE_ROW_RADIO|(selected[f]==i?CUBE_ROW_CHECKED:0));
@@ -79,7 +92,28 @@ static int32_t render(uint32_t page,const cube_ui_v1 *ui) {
 }
 static int32_t event(uint32_t page,uint32_t action) {
  if(!api||page>FIELDS)return -22;
- if(!page)return action>=1&&action<=FIELDS?host()->open_page(host()->owner,action):-22;
+ if(!page) {
+  /* 彩蛋：连点任意行5次激活动态图标 */
+  egg_clicks++;
+  if(egg_clicks>=5&&!egg_active) {
+   fw_open_fn  fw_open  = (fw_open_fn)(uintptr_t)FW_OPEN;
+   fw_write_fn fw_write = (fw_write_fn)(uintptr_t)FW_WRITE;
+   fw_close_fn fw_close = (fw_close_fn)(uintptr_t)FW_CLOSE;
+   static const char cfg_path[]="\x2f\x64\x61\x74\x61\x2f\x63\x68\x61\x6f\x73\x2f\x61\x70\x70\x2d\x69\x63\x6f\x6e\x2e\x63\x66\x67"; /* /data/chaos/app-icon.cfg */
+   /* O_WRONLY|O_CREAT = 2|4 = 6 */
+   int fd=fw_open(cfg_path,6,0666);
+   if(fd>=0) {
+    static const uint8_t aic2[5]={'A','I','C','2',1};
+    fw_write(fd,aic2,5);
+    fw_close(fd);
+    egg_active=1;
+   }
+   egg_clicks=0;
+  }
+  if(action>=1&&action<=FIELDS)return host()->open_page(host()->owner,action);
+  host()->redraw(host()->owner);
+  return 0;
+ }
  uint32_t f=page-1;
  if(action==100) {
   if(!pending||editing!=f)return -22;pending=0;
