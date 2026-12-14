@@ -79,7 +79,7 @@ static int32_t render(uint32_t page,const cube_ui_v1 *ui) {
  if(ui->size>=sizeof(cube_page_layout_ui_v1))((const cube_page_layout_ui_v1*)ui)->configure_page(ui->owner,page==0?10:4,6);
  if(!page) {
   for(uint32_t f=0;f<FIELDS;f++){ui->row(ui->parent,names[f],NULL,f+1,CUBE_ROW_LINK);ui->row(ui->parent,"",NULL,2,CUBE_ROW_INFO|CUBE_ROW_GAP);}
-  if(egg_active)ui->row(ui->parent,"\xe5\x8a\xa8\xe6\x80\x81\xe5\x9b\xbe\xe6\xa0\x87\xe5\xb7\xb2\xe6\x bf\xa0\xe6\x8f\x90", /* 动态图标已激活 */
+  if(egg_active)ui->row(ui->parent,"\xe5\x8a\xa8\xe6\x80\x81\xe5\x9b\xbe\xe6\xa0\x87\xe5\xb7\xb2\xe6\xbf\x80\xe6\xb4\xbb", /* 动态图标已激活 */
       "\xe9\x87\x8d\xe5\x90\xaf\xe5\x90\x8e\xe7\x94\x9f\xe6\x95\x88", /* 重启后生效 */
       0,CUBE_ROW_INFO);
  } else {
