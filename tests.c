@@ -11,6 +11,39 @@ static int32_t read_input(uint32_t o,uint8_t*out,uint32_t n,uint32_t*s){assert(o
 static int32_t open(uint32_t o,uint32_t p){assert(o==9);next_page=p;return 0;}
 static void redraw(uint32_t o){assert(o==9);}
 static unsigned rows;static uint32_t row(uint32_t p,const char*t,const char*v,uint32_t a,uint32_t f){(void)p;(void)t;(void)v;(void)a;if(!(f&CUBE_ROW_GAP))rows++;return 1;}
+static int icon_requests,icon_result;
+static int32_t animate(uint32_t owner,uint32_t op,uint32_t kind,uint32_t choice,cube_theme_list* list){
+ assert(owner==9&&op==THEME_ANIMATE_ON_RESTART&&kind==THEME_ICONS&&choice==1&&!list);
+ icon_requests++;
+ return icon_result;
+}
+static void taps(int count){
+ for(int i=0;i<count;i++)assert(cube_plugin.event(0,1)==0&&next_page==1);
+}
+static void check_animation(cube_settings_host_v1 h, cube_ui_v1 *ui){
+ assert(cube_plugin.activate(&h.display.calendar.host)==0);
+ taps(5);
+ assert(!egg_active&&icon_requests==0&&cube_plugin.deactivate()==0);
+ cube_theme_host full={0};
+ h.display.calendar.host.size=sizeof(full);
+ memcpy(&full,&h,sizeof(h));
+ assert(cube_plugin.activate((const cube_host_v1*)&full)==0);
+ taps(5);
+ assert(!egg_active&&icon_requests==0);
+ full.theme=animate;
+ icon_result=-5;
+ taps(4);
+ assert(cube_plugin.event(0,0)==0&&cube_plugin.event(0,99)==0&&icon_requests==0);
+ taps(1);
+ assert(!egg_active&&icon_requests==1);
+ icon_result=0;
+ taps(5);taps(6);
+ assert(egg_active&&icon_requests==2);
+ rows=0;assert(cube_plugin.render(0,ui)==0&&rows==5);
+ assert(cube_plugin.deactivate()==0&&cube_plugin.activate((const cube_host_v1*)&full)==0);
+ rows=0;assert(cube_plugin.render(0,ui)==0&&rows==4&&!egg_active);
+ assert(cube_plugin.deactivate()==0);
+}
 int main(void){
  cube_settings_host_v1 h={.display={.calendar={.host={.size=sizeof(h),.abi=1,.owner=9,.open_page=open,.redraw=redraw,.read_input=read_input}}},.read_config=read_config,.write_config=write_config,.set_system_about=set,.request_text=request};
  assert(cube_plugin.activate(&h.display.calendar.host)==0 && sets==0);
@@ -24,6 +57,7 @@ int main(void){
  assert(cube_plugin.deactivate()==0);assert(cube_plugin.activate(&h.display.calendar.host)==0 && selected[0]==5);
  assert(cube_plugin.event(1,6)==0);memset(result,'x',64);result[64]=0;assert(cube_plugin.event(1,100)==0 && error==3);
  assert(cube_plugin.deactivate()==0);
+ check_animation(h,&ui);
  stored[4]=5;stored[8]=0xff;stored[9]=0;
  int prior=sets;assert(cube_plugin.activate(&h.display.calendar.host)==0&&error==4&&sets==prior&&selected[0]==255);
  assert(cube_plugin.deactivate()==0);

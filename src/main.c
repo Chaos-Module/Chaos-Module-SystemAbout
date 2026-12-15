@@ -1,12 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#include "cube_plugin.h"
-/* 彩蛋: 连点图标5次切换至动态图标 */
-#define FW_OPEN  ((uintptr_t)0x0C1D0A29u)
-#define FW_WRITE ((uintptr_t)0x0C1D2641u)
-#define FW_CLOSE ((uintptr_t)0x0C1B9D81u)
-typedef int (*fw_open_fn)(const char *, int, ...);
-typedef int (*fw_write_fn)(int, const void *, unsigned);
-typedef int (*fw_close_fn)(int);
+#include "cube_theme.h"
 static uint32_t egg_clicks;
 static int egg_active;
 #define FIELDS 4u
@@ -64,7 +57,7 @@ static int publish(uint32_t f,uint32_t choice) {
 static int32_t activate(const cube_host_v1 *h) {
  if(!h||h->abi!=1||h->size<sizeof(cube_settings_host_v1))return -71;
  api=(const cube_settings_host_v1*)h;pending=error=0;
- egg_clicks=0;
+ egg_clicks=0;egg_active=0;
  for(uint32_t f=0;f<FIELDS;f++){selected[f]=255;for(uint32_t i=0;i<BYTES;i++)custom[f][i]=0;}
  uint8_t record[CONFIG_BYTES];int n=api->read_config(h->owner,record,sizeof(record));
  if(n>=0 && decode(record,(uint32_t)n)<0){error=4;return 0;}
@@ -93,24 +86,15 @@ static int32_t render(uint32_t page,const cube_ui_v1 *ui) {
 static int32_t event(uint32_t page,uint32_t action) {
  if(!api||page>FIELDS)return -22;
  if(!page) {
-  /* 彩蛋：连点任意行5次激活动态图标 */
-  egg_clicks++;
-  if(egg_clicks>=5&&!egg_active) {
-   fw_open_fn  fw_open  = (fw_open_fn)(uintptr_t)FW_OPEN;
-   fw_write_fn fw_write = (fw_write_fn)(uintptr_t)FW_WRITE;
-   fw_close_fn fw_close = (fw_close_fn)(uintptr_t)FW_CLOSE;
-   static const char cfg_path[]="\x2f\x64\x61\x74\x61\x2f\x63\x68\x61\x6f\x73\x2f\x61\x70\x70\x2d\x69\x63\x6f\x6e\x2e\x63\x66\x67"; /* /data/chaos/app-icon.cfg */
-   /* O_WRONLY|O_CREAT = 2|4 = 6 */
-   int fd=fw_open(cfg_path,6,0666);
-   if(fd>=0) {
-    static const uint8_t aic2[5]={'A','I','C','2',1};
-    fw_write(fd,aic2,5);
-    fw_close(fd);
-    egg_active=1;
+  /* Only actual choices on the About overview count toward the five taps. */
+  if(action>=1&&action<=FIELDS) {
+   if(!egg_active&&++egg_clicks==5) {
+    const cube_theme_host *theme=cube_theme(host());
+    egg_clicks=0;
+    egg_active=theme&&theme->theme(host()->owner,THEME_ANIMATE_ON_RESTART,THEME_ICONS,1,NULL)==0;
    }
-   egg_clicks=0;
+   return host()->open_page(host()->owner,action);
   }
-  if(action>=1&&action<=FIELDS)return host()->open_page(host()->owner,action);
   host()->redraw(host()->owner);
   return 0;
  }
